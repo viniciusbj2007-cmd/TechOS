@@ -11,6 +11,7 @@ function listarOrdensServico(PDO $pdo): array
                    e.tipo AS equipamento_tipo,
                    e.marca AS equipamento_marca,
                    e.modelo AS equipamento_modelo,
+                   e.numero_serie,
                    os.tecnico_id,
                    u.nome AS tecnico_nome,
                    os.defeito_relatado,
@@ -73,7 +74,7 @@ function criarOrdemServico(PDO $pdo, array $dados, int $autorId): int
             'os_id' => $osId,
             'usuario_id' => $autorId,
             'status_novo' => $status,
-            'observacao' => 'Ordem de servico criada no sistema.',
+            'observacao' => 'Ordem de servico aberta no sistema.',
         ]);
 
         $pdo->commit();
@@ -87,26 +88,47 @@ function criarOrdemServico(PDO $pdo, array $dados, int $autorId): int
     }
 }
 
-function atualizarStatusOrdemServico(
+function atualizarOrdemServico(
     PDO $pdo,
     int $osId,
     string $novoStatus,
     int $autorId,
-    ?string $observacao = null,
-    ?float $valorTotal = null
+    array $dados = []
 ): void {
     $pdo->beginTransaction();
 
     try {
-        $sqlUpdate = 'UPDATE ordens_servico
+        $diagnostico = isset($dados['diagnostico']) && trim((string) $dados['diagnostico']) !== ''
+            ? trim((string) $dados['diagnostico'])
+            : null;
+        $solucao = isset($dados['solucao']) && trim((string) $dados['solucao']) !== ''
+            ? trim((string) $dados['solucao'])
+            : null;
+        $valorTotal = isset($dados['valor_total']) && $dados['valor_total'] !== ''
+            ? (float) $dados['valor_total']
+            : null;
+        $observacao = isset($dados['observacao']) && trim((string) $dados['observacao']) !== ''
+            ? trim((string) $dados['observacao'])
+            : "Status atualizado para {$novoStatus}.";
+
+        $concluidaExpr = $novoStatus === 'Concluida'
+            ? 'NOW()'
+            : ($novoStatus === 'Cancelada' ? 'concluida_em' : 'NULL');
+
+        $sqlUpdate = "UPDATE ordens_servico
                       SET status = :status,
-                          valor_total = COALESCE(:valor_total, valor_total)
-                      WHERE id = :id';
+                          diagnostico = COALESCE(:diagnostico, diagnostico),
+                          solucao = COALESCE(:solucao, solucao),
+                          valor_total = COALESCE(:valor_total, valor_total),
+                          concluida_em = {$concluidaExpr}
+                      WHERE id = :id";
 
         $stmtUpdate = $pdo->prepare($sqlUpdate);
         $stmtUpdate->execute([
             'id' => $osId,
             'status' => $novoStatus,
+            'diagnostico' => $diagnostico,
+            'solucao' => $solucao,
             'valor_total' => $valorTotal,
         ]);
 
@@ -118,9 +140,7 @@ function atualizarStatusOrdemServico(
             'os_id' => $osId,
             'usuario_id' => $autorId,
             'status_novo' => $novoStatus,
-            'observacao' => $observacao !== null && trim($observacao) !== ''
-                ? trim($observacao)
-                : "Status alterado para {$novoStatus}.",
+            'observacao' => $observacao,
         ]);
 
         $pdo->commit();
@@ -130,4 +150,22 @@ function atualizarStatusOrdemServico(
         }
         throw $e;
     }
+}
+
+function listarHistoricoOrdemServico(PDO $pdo, int $osId): array
+{
+    $sql = 'SELECT h.id,
+                   h.os_id,
+                   h.status_novo,
+                   h.observacao,
+                   u.nome AS usuario_nome
+            FROM historico_os h
+            LEFT JOIN usuarios u ON u.id = h.usuario_id
+            WHERE h.os_id = :os_id
+            ORDER BY h.id DESC';
+
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute(['os_id' => $osId]);
+
+    return $stmt->fetchAll();
 }
