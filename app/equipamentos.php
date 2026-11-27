@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 function listarEquipamentos(PDO $pdo): array
 {
-    $sql = 'SELECT e.id, e.cliente_id, c.nome AS cliente_nome, e.tipo, e.marca, e.modelo, e.numero_serie, e.criado_em
+    $sql = 'SELECT e.id, e.cliente_id, c.nome AS cliente_nome, e.tipo, e.marca, e.modelo, e.numero_serie
             FROM equipamentos e
             INNER JOIN clientes c ON c.id = e.cliente_id
             ORDER BY e.id DESC';
@@ -16,7 +16,7 @@ function listarEquipamentos(PDO $pdo): array
 
 function buscarEquipamentoPorId(PDO $pdo, int $id): ?array
 {
-    $sql = 'SELECT e.id, e.cliente_id, c.nome AS cliente_nome, e.tipo, e.marca, e.modelo, e.numero_serie, e.criado_em
+    $sql = 'SELECT e.id, e.cliente_id, c.nome AS cliente_nome, e.tipo, e.marca, e.modelo, e.numero_serie
             FROM equipamentos e
             INNER JOIN clientes c ON c.id = e.cliente_id
             WHERE e.id = :id

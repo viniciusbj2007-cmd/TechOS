@@ -1,8 +1,7 @@
-New-Item -ItemType Directory -Path app -Force | Out-Null
-
 <?php
 
 declare(strict_types=1);
+
 
 function iniciarSessaoSegura(): void
 {

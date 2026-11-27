@@ -5,7 +5,6 @@ declare(strict_types=1);
 function listarOrdensServico(PDO $pdo): array
 {
     $sql = 'SELECT os.id,
-                   os.codigo,
                    os.cliente_id,
                    c.nome AS cliente_nome,
                    os.equipamento_id,
@@ -16,12 +15,12 @@ function listarOrdensServico(PDO $pdo): array
                    u.nome AS tecnico_nome,
                    os.defeito_relatado,
                    os.diagnostico,
-                   os.status,
+                   os.solucao,
                    os.prioridade,
-                   os.valor_estimado,
-                   os.valor_final,
-                   os.criado_em,
-                   os.atualizado_em
+                   os.status,
+                   os.valor_total,
+                   os.aberta_em,
+                   os.concluida_em
             FROM ordens_servico os
             INNER JOIN clientes c ON c.id = os.cliente_id
             INNER JOIN equipamentos e ON e.id = os.equipamento_id
@@ -38,32 +37,30 @@ function criarOrdemServico(PDO $pdo, array $dados, int $autorId): int
     $pdo->beginTransaction();
 
     try {
-        $codigo = 'OS-' . date('Ymd') . '-' . random_int(100, 999);
-        $status = $dados['status'] ?? 'aberta';
+        $status = $dados['status'] ?? 'Aberta';
         $prioridade = $dados['prioridade'] ?? 'media';
-        $valorEstimado = isset($dados['valor_estimado']) && $dados['valor_estimado'] !== ''
-            ? (float) $dados['valor_estimado']
-            : null;
+        $valorTotal = isset($dados['valor_total']) && $dados['valor_total'] !== ''
+            ? (float) $dados['valor_total']
+            : 0.00;
         $tecnicoId = !empty($dados['tecnico_id']) ? (int) $dados['tecnico_id'] : null;
 
         $sqlOs = 'INSERT INTO ordens_servico (
-                      codigo, cliente_id, equipamento_id, tecnico_id,
-                      defeito_relatado, status, prioridade, valor_estimado
+                      cliente_id, equipamento_id, tecnico_id,
+                      defeito_relatado, prioridade, status, valor_total
                   ) VALUES (
-                      :codigo, :cliente_id, :equipamento_id, :tecnico_id,
-                      :defeito_relatado, :status, :prioridade, :valor_estimado
+                      :cliente_id, :equipamento_id, :tecnico_id,
+                      :defeito_relatado, :prioridade, :status, :valor_total
                   )';
 
         $stmtOs = $pdo->prepare($sqlOs);
         $stmtOs->execute([
-            'codigo' => $codigo,
             'cliente_id' => (int) $dados['cliente_id'],
             'equipamento_id' => (int) $dados['equipamento_id'],
             'tecnico_id' => $tecnicoId,
             'defeito_relatado' => trim($dados['defeito_relatado']),
-            'status' => $status,
             'prioridade' => $prioridade,
-            'valor_estimado' => $valorEstimado,
+            'status' => $status,
+            'valor_total' => $valorTotal,
         ]);
 
         $osId = (int) $pdo->lastInsertId();
@@ -96,21 +93,21 @@ function atualizarStatusOrdemServico(
     string $novoStatus,
     int $autorId,
     ?string $observacao = null,
-    ?float $valorFinal = null
+    ?float $valorTotal = null
 ): void {
     $pdo->beginTransaction();
 
     try {
         $sqlUpdate = 'UPDATE ordens_servico
                       SET status = :status,
-                          valor_final = COALESCE(:valor_final, valor_final)
+                          valor_total = COALESCE(:valor_total, valor_total)
                       WHERE id = :id';
 
         $stmtUpdate = $pdo->prepare($sqlUpdate);
         $stmtUpdate->execute([
             'id' => $osId,
             'status' => $novoStatus,
-            'valor_final' => $valorFinal,
+            'valor_total' => $valorTotal,
         ]);
 
         $sqlHist = 'INSERT INTO historico_os (os_id, usuario_id, status_novo, observacao)
