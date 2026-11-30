@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-
 function iniciarSessaoSegura(): void
 {
     if (session_status() === PHP_SESSION_NONE) {
@@ -19,41 +18,64 @@ function iniciarSessaoSegura(): void
 function usuarioEstaAutenticado(): bool
 {
     iniciarSessaoSegura();
-    return isset($_SESSION['usuario']) && is_array($_SESSION['usuario']);
+
+    return !empty($_SESSION['usuario_id']);
 }
 
-function usuarioAtual(): ?array
+function exigirAutenticacao(string $loginUrl = 'login.php'): void
 {
-    iniciarSessaoSegura();
-    return $_SESSION['usuario'] ?? null;
+    if (!usuarioEstaAutenticado()) {
+        header('Location: ' . $loginUrl);
+        exit;
+    }
 }
 
-function autenticarUsuario(PDO $pdo, string $email, string $senha): bool
+function autenticarUsuario(PDO $pdo, string $email, string $senha): ?array
 {
-    iniciarSessaoSegura();
-
     $sql = 'SELECT id, nome, email, senha_hash, perfil, ativo
             FROM usuarios
-            WHERE email = :email AND ativo = 1
+            WHERE email = :email
             LIMIT 1';
 
     $stmt = $pdo->prepare($sql);
     $stmt->execute(['email' => trim($email)]);
     $usuario = $stmt->fetch();
 
-    if (!$usuario || !password_verify($senha, $usuario['senha_hash'])) {
-        return false;
+    if (!$usuario) {
+        return null;
     }
 
-    session_regenerate_id(true);
-    $_SESSION['usuario'] = [
-        'id' => (int) $usuario['id'],
-        'nome' => $usuario['nome'],
-        'email' => $usuario['email'],
-        'perfil' => $usuario['perfil'],
-    ];
+    if (isset($usuario['ativo']) && (int) $usuario['ativo'] !== 1) {
+        return null;
+    }
 
-    return true;
+    $hashArmazenado = (string) ($usuario['senha_hash'] ?? '');
+    $senhaValida = false;
+
+    if ($hashArmazenado !== '' && password_verify($senha, $hashArmazenado)) {
+        $senhaValida = true;
+    } elseif ($hashArmazenado !== '' && hash_equals($hashArmazenado, $senha)) {
+        $senhaValida = true;
+    }
+
+    if (!$senhaValida) {
+        return null;
+    }
+
+    iniciarSessaoSegura();
+    session_regenerate_id(true);
+
+    $_SESSION['usuario_id'] = (int) $usuario['id'];
+    $_SESSION['usuario_nome'] = (string) $usuario['nome'];
+    $_SESSION['usuario_email'] = (string) $usuario['email'];
+    $_SESSION['usuario_perfil'] = (string) $usuario['perfil'];
+
+    return [
+        'id' => (int) $usuario['id'],
+        'nome' => (string) $usuario['nome'],
+        'email' => (string) $usuario['email'],
+        'perfil' => (string) $usuario['perfil'],
+    ];
 }
 
 function encerrarSessao(): void
@@ -75,4 +97,18 @@ function encerrarSessao(): void
     }
 
     session_destroy();
+}
+
+function usuarioAtualId(): int
+{
+    iniciarSessaoSegura();
+
+    return isset($_SESSION['usuario_id']) ? (int) $_SESSION['usuario_id'] : 0;
+}
+
+function usuarioAtualNome(): string
+{
+    iniciarSessaoSegura();
+
+    return (string) ($_SESSION['usuario_nome'] ?? 'Usuario');
 }

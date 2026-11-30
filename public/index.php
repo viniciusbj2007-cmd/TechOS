@@ -10,6 +10,14 @@ require_once __DIR__ . '/../app/ordens_servico.php';
 
 iniciarSessaoSegura();
 
+if (isset($_GET['sair'])) {
+    encerrarSessao();
+    header('Location: login.php');
+    exit;
+}
+
+exigirAutenticacao('login.php');
+
 $erro = null;
 $sucesso = null;
 $ordens = [];
@@ -18,6 +26,8 @@ $equipamentos = [];
 $tecnicos = [];
 $historicoSelecionado = [];
 $osSelecionadaId = isset($_GET['os_id']) ? (int) $_GET['os_id'] : 0;
+$usuarioLogadoId = usuarioAtualId();
+$usuarioLogadoNome = usuarioAtualNome();
 
 $statusPermitidos = [
     'Aberta',
@@ -30,10 +40,7 @@ $statusPermitidos = [
 
 try {
     $pdo = getDbConnection();
-
-    $stmtAutor = $pdo->query('SELECT id FROM usuarios ORDER BY id ASC LIMIT 1');
-    $autor = $stmtAutor->fetch();
-    $autorId = $autor ? (int) $autor['id'] : 1;
+    $autorId = $usuarioLogadoId > 0 ? $usuarioLogadoId : 1;
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $acao = $_POST['acao'] ?? '';
@@ -183,19 +190,22 @@ function classeStatus(string $status): string
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>TechOS — Gestao de Ordens de Servico</title>
-    <style>
+    <<style>
         :root {
-            --bg: #eef2f7;
-            --card: #ffffff;
-            --text: #0f172a;
-            --muted: #64748b;
-            --border: #e2e8f0;
-            --primary: #2563eb;
-            --primary-hover: #1d4ed8;
-            --teal: #0f766e;
-            --teal-hover: #115e59;
-            --radius: 12px;
-            --shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+            --bg: #090d16;
+            --card: #111827;
+            --card-elevated: #162033;
+            --text: #f1f5f9;
+            --muted: #94a3b8;
+            --border: rgba(148, 163, 184, 0.16);
+            --input-bg: #0b1120;
+            --input-border: rgba(148, 163, 184, 0.24);
+            --primary: #3b82f6;
+            --primary-hover: #2563eb;
+            --teal: #14b8a6;
+            --teal-hover: #0d9488;
+            --radius: 14px;
+            --shadow: 0 14px 32px rgba(2, 6, 23, 0.55);
         }
 
         * { box-sizing: border-box; }
@@ -203,9 +213,13 @@ function classeStatus(string $status): string
         body {
             font-family: "Segoe UI", system-ui, -apple-system, Arial, sans-serif;
             margin: 0;
-            padding: 28px 18px 48px;
-            background: radial-gradient(circle at top right, #dbeafe 0%, var(--bg) 45%);
+            padding: 28px 18px 52px;
+            background:
+                radial-gradient(circle at 12% 8%, rgba(59, 130, 246, 0.16) 0%, transparent 42%),
+                radial-gradient(circle at 88% 12%, rgba(20, 184, 166, 0.12) 0%, transparent 38%),
+                var(--bg);
             color: var(--text);
+            min-height: 100vh;
         }
 
         .container { max-width: 1220px; margin: 0 auto; }
@@ -215,25 +229,57 @@ function classeStatus(string $status): string
             flex-wrap: wrap;
             justify-content: space-between;
             align-items: center;
+            gap: 14px;
+            margin-bottom: 24px;
+        }
+
+        .user-box {
+            display: flex;
+            align-items: center;
             gap: 12px;
-            margin-bottom: 22px;
+            background: var(--card);
+            border: 1px solid var(--border);
+            padding: 10px 15px;
+            border-radius: 12px;
+            box-shadow: var(--shadow);
+            font-size: 13px;
+            color: var(--text);
+        }
+
+        .btn-sair {
+            display: inline-block;
+            background: rgba(239, 68, 68, 0.14);
+            color: #fca5a5;
+            border: 1px solid rgba(248, 113, 113, 0.35);
+            padding: 6px 12px;
+            border-radius: 8px;
+            text-decoration: none;
+            font-weight: 700;
+            font-size: 12px;
+            transition: background 0.15s ease, color 0.15s ease;
+        }
+
+        .btn-sair:hover {
+            background: rgba(239, 68, 68, 0.26);
+            color: #fecaca;
         }
 
         .brand-pill {
             display: inline-block;
-            font-size: 12px;
+            font-size: 11px;
             font-weight: 700;
-            letter-spacing: 0.06em;
+            letter-spacing: 0.08em;
             text-transform: uppercase;
-            color: var(--primary);
-            background: #dbeafe;
-            padding: 4px 10px;
+            color: #93c5fd;
+            background: rgba(59, 130, 246, 0.16);
+            border: 1px solid rgba(96, 165, 250, 0.28);
+            padding: 5px 11px;
             border-radius: 999px;
-            margin-bottom: 6px;
+            margin-bottom: 8px;
         }
 
-        h1 { margin: 0; font-size: 28px; letter-spacing: -0.02em; }
-        .subtitle { margin: 4px 0 0; color: var(--muted); font-size: 14px; }
+        h1 { margin: 0; font-size: 28px; letter-spacing: -0.02em; color: #f8fafc; }
+        .subtitle { margin: 5px 0 0; color: var(--muted); font-size: 14px; }
 
         .stats {
             display: grid;
@@ -243,15 +289,27 @@ function classeStatus(string $status): string
         }
 
         .stat-card {
-            background: var(--card);
+            background: linear-gradient(180deg, var(--card-elevated) 0%, var(--card) 100%);
             border: 1px solid var(--border);
             border-radius: var(--radius);
-            padding: 16px 18px;
+            padding: 17px 18px;
             box-shadow: var(--shadow);
         }
 
-        .stat-label { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; }
-        .stat-value { font-size: 26px; font-weight: 800; margin-top: 6px; }
+        .stat-label {
+            font-size: 11px;
+            font-weight: 700;
+            color: var(--muted);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        .stat-value {
+            font-size: 28px;
+            font-weight: 800;
+            margin-top: 6px;
+            color: #f8fafc;
+        }
 
         .card {
             background: var(--card);
@@ -271,9 +329,10 @@ function classeStatus(string $status): string
         h2, h3 {
             margin: 0 0 16px;
             font-size: 18px;
+            color: #f8fafc;
             display: flex;
             align-items: center;
-            gap: 8px;
+            gap: 9px;
         }
 
         h2::before {
@@ -281,7 +340,7 @@ function classeStatus(string $status): string
             width: 4px;
             height: 18px;
             border-radius: 999px;
-            background: var(--primary);
+            background: linear-gradient(180deg, #60a5fa, #14b8a6);
             display: inline-block;
         }
 
@@ -296,26 +355,30 @@ function classeStatus(string $status): string
             font-weight: 600;
             margin-bottom: 6px;
             font-size: 13px;
-            color: #334155;
+            color: #cbd5e1;
         }
 
         input, select, textarea {
             width: 100%;
             padding: 10px 12px;
-            border: 1px solid #cbd5e1;
-            border-radius: 8px;
-            background: #f8fafc;
+            border: 1px solid var(--input-border);
+            border-radius: 9px;
+            background: var(--input-bg);
             color: var(--text);
             font-size: 14px;
             font-family: inherit;
             transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
         }
 
+        input::placeholder, textarea::placeholder {
+            color: #64748b;
+        }
+
         input:focus, select:focus, textarea:focus {
             outline: none;
-            border-color: var(--primary);
-            background: #ffffff;
-            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+            border-color: #60a5fa;
+            background: #0f172a;
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.22);
         }
 
         button {
@@ -324,74 +387,86 @@ function classeStatus(string $status): string
             font-weight: 700;
             font-size: 14px;
             border: none;
-            border-radius: 8px;
+            border-radius: 9px;
             cursor: pointer;
             margin-top: 14px;
             padding: 11px 20px;
-            transition: transform 0.1s ease, background 0.15s ease;
+            transition: transform 0.1s ease, background 0.15s ease, box-shadow 0.15s ease;
+            box-shadow: 0 6px 16px rgba(37, 99, 235, 0.28);
         }
 
         button:hover { background: var(--primary-hover); }
         button:active { transform: translateY(1px); }
 
-        button.secundario { background: var(--teal); }
+        button.secundario {
+            background: var(--teal);
+            box-shadow: 0 6px 16px rgba(13, 148, 136, 0.25);
+        }
         button.secundario:hover { background: var(--teal-hover); }
 
         .btn-link {
             display: inline-block;
-            background: #eff6ff;
-            color: var(--primary);
-            border: 1px solid #bfdbfe;
+            background: rgba(59, 130, 246, 0.14);
+            color: #93c5fd;
+            border: 1px solid rgba(96, 165, 250, 0.3);
             padding: 7px 12px;
             border-radius: 8px;
             text-decoration: none;
             font-size: 12px;
             font-weight: 700;
             white-space: nowrap;
-            transition: background 0.15s ease;
+            transition: background 0.15s ease, color 0.15s ease;
         }
 
-        .btn-link:hover { background: #dbeafe; }
+        .btn-link:hover {
+            background: rgba(59, 130, 246, 0.26);
+            color: #dbeafe;
+        }
 
-        .table-wrap { overflow-x: auto; border-radius: 10px; border: 1px solid var(--border); }
+        .table-wrap {
+            overflow-x: auto;
+            border-radius: 11px;
+            border: 1px solid var(--border);
+            background: #0b1120;
+        }
 
         table { width: 100%; border-collapse: collapse; min-width: 780px; }
         th, td {
             text-align: left;
             padding: 13px 14px;
-            border-bottom: 1px solid var(--border);
+            border-bottom: 1px solid rgba(148, 163, 184, 0.12);
             font-size: 14px;
             vertical-align: top;
         }
 
         th {
-            background: #f8fafc;
-            font-size: 12px;
+            background: #131c31;
+            font-size: 11px;
             font-weight: 700;
             text-transform: uppercase;
-            letter-spacing: 0.04em;
-            color: #475569;
+            letter-spacing: 0.05em;
+            color: #94a3b8;
         }
 
-        tbody tr:hover { background: #f8fafc; }
+        tbody tr:hover { background: rgba(30, 41, 59, 0.55); }
         tbody tr:last-child td { border-bottom: none; }
 
         .alerta-erro {
-            background: #fef2f2;
-            color: #991b1b;
-            border: 1px solid #fecaca;
+            background: rgba(239, 68, 68, 0.14);
+            color: #fca5a5;
+            border: 1px solid rgba(248, 113, 113, 0.35);
             padding: 13px 16px;
-            border-radius: 10px;
+            border-radius: 11px;
             margin-bottom: 18px;
             font-weight: 600;
         }
 
         .alerta-ok {
-            background: #f0fdf4;
-            color: #166534;
-            border: 1px solid #bbf7d0;
+            background: rgba(34, 197, 94, 0.14);
+            color: #86efac;
+            border: 1px solid rgba(74, 222, 128, 0.35);
             padding: 13px 16px;
-            border-radius: 10px;
+            border-radius: 11px;
             margin-bottom: 18px;
             font-weight: 600;
         }
@@ -406,22 +481,43 @@ function classeStatus(string $status): string
             font-weight: 700;
         }
 
-        .st-aberta { background: #dbeafe; color: #1d4ed8; }
-        .st-andamento { background: #fef3c7; color: #b45309; }
-        .st-concluida { background: #dcfce7; color: #15803d; }
-        .st-cancelada { background: #fee2e2; color: #b91c1c; }
+        .st-aberta {
+            background: rgba(59, 130, 246, 0.18);
+            color: #93c5fd;
+            border: 1px solid rgba(96, 165, 250, 0.3);
+        }
+
+        .st-andamento {
+            background: rgba(245, 158, 11, 0.18);
+            color: #fcd34d;
+            border: 1px solid rgba(251, 191, 36, 0.32);
+        }
+
+        .st-concluida {
+            background: rgba(34, 197, 94, 0.18);
+            color: #86efac;
+            border: 1px solid rgba(74, 222, 128, 0.32);
+        }
+
+        .st-cancelada {
+            background: rgba(239, 68, 68, 0.18);
+            color: #fca5a5;
+            border: 1px solid rgba(248, 113, 113, 0.32);
+        }
 
         .hist-item {
-            border-left: 3px solid var(--primary);
-            background: #f8fafc;
-            padding: 10px 14px;
-            border-radius: 0 8px 8px 0;
+            border-left: 3px solid #3b82f6;
+            background: #0b1120;
+            border-top: 1px solid rgba(148, 163, 184, 0.1);
+            border-right: 1px solid rgba(148, 163, 184, 0.1);
+            border-bottom: 1px solid rgba(148, 163, 184, 0.1);
+            padding: 11px 14px;
+            border-radius: 0 9px 9px 0;
             margin-bottom: 12px;
         }
 
         .hist-item:last-child { margin-bottom: 0; }
     </style>
-</head>
 <body>
     <div class="container">
         <div class="topbar">
@@ -429,6 +525,10 @@ function classeStatus(string $status): string
                 <span class="brand-pill">TechOS • Assistencia Tecnica</span>
                 <h1>Gestao de Ordens de Servico</h1>
                 <p class="subtitle">Cadastre clientes e equipamentos, abra ordens e acompanhe o historico tecnico.</p>
+            </div>
+            <div class="user-box">
+                <span>Ola, <strong><?= escapar($usuarioLogadoNome) ?></strong></span>
+                <a class="btn-sair" href="?sair=1">Sair</a>
             </div>
         </div>
 
