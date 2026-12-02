@@ -38,6 +38,19 @@ $statusPermitidos = [
     'Cancelada',
 ];
 
+$filtroBusca = trim((string) ($_GET['busca'] ?? ''));
+$filtroStatus = trim((string) ($_GET['status'] ?? ''));
+
+if ($filtroStatus !== '' && !in_array($filtroStatus, $statusPermitidos, true)) {
+    $filtroStatus = '';
+}
+
+$abasPermitidas = ['os', 'nova-os', 'clientes', 'equipamentos'];
+$abaAtiva = trim((string) ($_GET['aba'] ?? 'os'));
+if (!in_array($abaAtiva, $abasPermitidas, true)) {
+    $abaAtiva = 'os';
+}
+
 try {
     $pdo = getDbConnection();
     $autorId = $usuarioLogadoId > 0 ? $usuarioLogadoId : 1;
@@ -62,6 +75,7 @@ try {
                     'email' => $email,
                     'endereco' => $endereco,
                 ]);
+                $abaAtiva = 'clientes';
                 $sucesso = "Cliente #{$novoClienteId} ({$nome}) cadastrado com sucesso!";
             }
         } elseif ($acao === 'criar_equipamento') {
@@ -81,6 +95,7 @@ try {
                     'modelo' => $modelo,
                     'numero_serie' => $numeroSerie,
                 ]);
+                $abaAtiva = 'equipamentos';
                 $sucesso = "Equipamento #{$novoEquipId} ({$tipo} - {$modelo}) cadastrado com sucesso!";
             }
         } elseif ($acao === 'criar_os') {
@@ -104,6 +119,7 @@ try {
                 ], $autorId);
 
                 $osSelecionadaId = $novaOsId;
+                $abaAtiva = 'os';
                 $sucesso = "Ordem de servico #{$novaOsId} criada com sucesso!";
             }
         } elseif ($acao === 'atualizar_os') {
@@ -124,12 +140,13 @@ try {
                     'valor_total' => $valorTotal,
                 ]);
                 $osSelecionadaId = $osId;
+                $abaAtiva = 'os';
                 $sucesso = "Ordem de servico #{$osId} atualizada para '{$novoStatus}'!";
             }
         }
     }
 
-    $ordens = listarOrdensServico($pdo);
+    $ordens = filtrarOrdensServico($pdo, $filtroBusca, $filtroStatus);
     $clientes = listarClientes($pdo);
     $equipamentos = listarEquipamentos($pdo);
     $tecnicos = $pdo->query("SELECT id, nome FROM usuarios WHERE perfil IN ('tecnico', 'admin') ORDER BY nome ASC")->fetchAll();
@@ -190,7 +207,7 @@ function classeStatus(string $status): string
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>TechOS — Gestao de Ordens de Servico</title>
-    <<style>
+    <style>
         :root {
             --bg: #090d16;
             --card: #111827;
@@ -230,7 +247,7 @@ function classeStatus(string $status): string
             justify-content: space-between;
             align-items: center;
             gap: 14px;
-            margin-bottom: 24px;
+            margin-bottom: 20px;
         }
 
         .user-box {
@@ -280,6 +297,37 @@ function classeStatus(string $status): string
 
         h1 { margin: 0; font-size: 28px; letter-spacing: -0.02em; color: #f8fafc; }
         .subtitle { margin: 5px 0 0; color: var(--muted); font-size: 14px; }
+
+        .tabs-nav {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-bottom: 22px;
+        }
+
+        .tab-btn {
+            display: inline-block;
+            padding: 10px 16px;
+            border-radius: 10px;
+            text-decoration: none;
+            font-size: 13px;
+            font-weight: 700;
+            color: var(--muted);
+            background: var(--card);
+            border: 1px solid var(--border);
+            transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+        }
+
+        .tab-btn:hover {
+            color: var(--text);
+            background: var(--card-elevated);
+        }
+
+        .tab-btn.ativa {
+            color: #eff6ff;
+            background: rgba(59, 130, 246, 0.22);
+            border-color: rgba(96, 165, 250, 0.55);
+        }
 
         .stats {
             display: grid;
@@ -423,7 +471,7 @@ function classeStatus(string $status): string
             color: #dbeafe;
         }
 
-        .table-wrap {
+        .tbody-wrap {
             overflow-x: auto;
             border-radius: 11px;
             border: 1px solid var(--border);
@@ -518,13 +566,14 @@ function classeStatus(string $status): string
 
         .hist-item:last-child { margin-bottom: 0; }
     </style>
+</head>
 <body>
     <div class="container">
         <div class="topbar">
             <div>
                 <span class="brand-pill">TechOS • Assistencia Tecnica</span>
                 <h1>Gestao de Ordens de Servico</h1>
-                <p class="subtitle">Cadastre clientes e equipamentos, abra ordens e acompanhe o historico tecnico.</p>
+                <p class="subtitle">Navegue entre ordens de servico, abertura, clientes e equipamentos.</p>
             </div>
             <div class="user-box">
                 <span>Ola, <strong><?= escapar($usuarioLogadoNome) ?></strong></span>
@@ -532,24 +581,12 @@ function classeStatus(string $status): string
             </div>
         </div>
 
-        <div class="stats">
-            <div class="stat-card">
-                <div class="stat-label">Total de OS</div>
-                <div class="stat-value"><?= $totalOs ?></div>
-            </div>
-            <div class="stat-card">
-                <div class="stat-label">Abertas</div>
-                <div class="stat-value"><?= $osAbertas ?></div>
-            </div>
-            <div class="stat-card">
-                <div class="stat-label">Em Andamento</div>
-                <div class="stat-value"><?= $osEmAndamento ?></div>
-            </div>
-            <div class="stat-card">
-                <div class="stat-label">Concluidas</div>
-                <div class="stat-value"><?= $osConcluidas ?></div>
-            </div>
-        </div>
+        <nav class="tabs-nav" aria-label="Navegacao do TechOS">
+            <a class="tab-btn <?= $abaAtiva === 'os' ? 'ativa' : '' ?>" href="?aba=os">Ordens de Servico</a>
+            <a class="tab-btn <?= $abaAtiva === 'nova-os' ? 'ativa' : '' ?>" href="?aba=nova-os">Nova OS</a>
+            <a class="tab-btn <?= $abaAtiva === 'clientes' ? 'ativa' : '' ?>" href="?aba=clientes">Clientes</a>
+            <a class="tab-btn <?= $abaAtiva === 'equipamentos' ? 'ativa' : '' ?>" href="?aba=equipamentos">Equipamentos</a>
+        </nav>
 
         <?php if ($erro !== null): ?>
             <div class="alerta-erro"><?= escapar($erro) ?></div>
@@ -559,7 +596,239 @@ function classeStatus(string $status): string
             <div class="alerta-ok"><?= escapar($sucesso) ?></div>
         <?php endif; ?>
 
-        <div class="duplo">
+        <?php if ($abaAtiva === 'os'): ?>
+            <div class="stats">
+                <div class="stat-card">
+                    <div class="stat-label">Total de OS</div>
+                    <div class="stat-value"><?= $totalOs ?></div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">Abertas</div>
+                    <div class="stat-value"><?= $osAbertas ?></div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">Em Andamento</div>
+                    <div class="stat-value"><?= $osEmAndamento ?></div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">Concluidas</div>
+                    <div class="stat-value"><?= $osConcluidas ?></div>
+                </div>
+            </div>
+
+            <div class="card">
+                <h2>Ordens de Servico Cadastradas</h2>
+
+                <form method="GET" class="grid" style="margin-bottom: 16px; align-items: end;">
+                    <input type="hidden" name="aba" value="os">
+                    <div>
+                        <label for="filtro_busca">Buscar por OS, cliente ou modelo</label>
+                        <input
+                            type="text"
+                            id="filtro_busca"
+                            name="busca"
+                            value="<?= escapar($filtroBusca) ?>"
+                            placeholder="Ex.: #12, 12, Ana ou IdeaPad"
+                        >
+                    </div>
+                    <div>
+                        <label for="filtro_status">Status</label>
+                        <select id="filtro_status" name="status">
+                            <option value="">Todos os status</option>
+                            <?php foreach ($statusPermitidos as $st): ?>
+                                <option value="<?= escapar($st) ?>" <?= $filtroStatus === $st ? 'selected' : '' ?>>
+                                    <?= escapar($st) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                        <button type="submit" style="margin-top: 0;">Filtrar</button>
+                        <a class="btn-link" href="?aba=os" style="padding: 10px 14px; font-size: 13px;">Limpar</a>
+                    </div>
+                </form>
+
+                <div class="tbody-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>#ID</th>
+                                <th>Cliente / Equipamento</th>
+                                <th>Tecnico</th>
+                                <th>Prioridade / Status</th>
+                                <th>Valor</th>
+                                <th>Detalhes Tecnicos</th>
+                                <th>Acao</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php if (empty($ordens)): ?>
+                                <tr>
+                                    <td colspan="7">Nenhuma ordem de servico encontrada com os filtros atuais.</td>
+                                </tr>
+                            <?php else: ?>
+                                <?php foreach ($ordens as $os): ?>
+                                    <tr>
+                                        <td>
+                                            <strong>#<?= (int) $os['id'] ?></strong><br>
+                                            <span class="sub">Aberta: <?= escapar($os['aberta_em']) ?></span>
+                                            <?php if (!empty($os['concluida_em'])): ?>
+                                                <br><span class="sub">Concluida: <?= escapar($os['concluida_em']) ?></span>
+                                            <?php endif; ?>
+                                        </td>
+                                        <td>
+                                            <strong><?= escapar($os['cliente_nome']) ?></strong><br>
+                                            <?= escapar($os['equipamento_tipo'] . ' - ' . $os['equipamento_marca'] . ' ' . $os['equipamento_modelo']) ?>
+                                            <?php if (!empty($os['numero_serie'])): ?>
+                                                <br><span class="sub">S/N: <?= escapar($os['numero_serie']) ?></span>
+                                            <?php endif; ?>
+                                        </td>
+                                        <td><?= escapar($os['tecnico_nome'] ?? 'Nao atribuido') ?></td>
+                                        <td>
+                                            <span class="badge <?= classeStatus($os['status']) ?>"><?= escapar($os['status']) ?></span><br>
+                                            <span class="sub">Prioridade: <?= escapar($os['prioridade']) ?></span>
+                                        </td>
+                                        <td><strong>R$ <?= number_format((float) $os['valor_total'], 2, ',', '.') ?></strong></td>
+                                        <td>
+                                            <strong>Defeito:</strong> <?= escapar($os['defeito_relatado']) ?>
+                                            <?php if (!empty($os['diagnostico'])): ?>
+                                                <br><span class="sub"><strong>Diagnostico:</strong> <?= escapar($os['diagnostico']) ?></span>
+                                            <?php endif; ?>
+                                            <?php if (!empty($os['solucao'])): ?>
+                                                <br><span class="sub"><strong>Solucao:</strong> <?= escapar($os['solucao']) ?></span>
+                                            <?php endif; ?>
+                                        </td>
+                                        <td>
+                                            <a class="btn-link" href="?aba=os&os_id=<?= (int) $os['id'] ?>#gerir-os">Gerir / Historico</a>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            <?php endif; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <?php if ($osAtual !== null): ?>
+                <div class="duplo" id="gerir-os">
+                    <div class="card">
+                        <h2>Atualizar OS #<?= (int) $osAtual['id'] ?></h2>
+                        <form method="POST">
+                            <input type="hidden" name="acao" value="atualizar_os">
+                            <input type="hidden" name="os_id" value="<?= (int) $osAtual['id'] ?>">
+                            <div class="grid">
+                                <div>
+                                    <label for="upd_status">Status</label>
+                                    <select id="upd_status" name="status" required>
+                                        <?php foreach ($statusPermitidos as $st): ?>
+                                            <option value="<?= escapar($st) ?>" <?= $osAtual['status'] === $st ? 'selected' : '' ?>>
+                                                <?= escapar($st) ?>
+                                            </option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label for="upd_valor">Valor Total (R$)</label>
+                                    <input type="number" step="0.01" min="0" id="upd_valor" name="valor_total" value="<?= escapar((string) $osAtual['valor_total']) ?>">
+                                </div>
+                            </div>
+                            <div style="margin-top: 14px;">
+                                <label for="upd_diagnostico">Diagnostico Tecnico</label>
+                                <textarea id="upd_diagnostico" name="diagnostico" rows="2" placeholder="Ex.: Fonte queimada / SSD com setores defeituosos..."><?= escapar((string) ($osAtual['diagnostico'] ?? '')) ?></textarea>
+                            </div>
+                            <div style="margin-top: 14px;">
+                                <label for="upd_solucao">Solucao Aplicada</label>
+                                <textarea id="upd_solucao" name="solucao" rows="2" placeholder="Ex.: Troca da fonte e reinstalacao do sistema..."><?= escapar((string) ($osAtual['solucao'] ?? '')) ?></textarea>
+                            </div>
+                            <div style="margin-top: 14px;">
+                                <label for="upd_obs">Observacao para o Historico</label>
+                                <input type="text" id="upd_obs" name="observacao" placeholder="Ex.: Cliente aprovou o orcamento por telefone">
+                            </div>
+                            <button type="submit">Salvar Atualizacao da OS</button>
+                        </form>
+                    </div>
+
+                    <div class="card">
+                        <h2>Historico da OS #<?= (int) $osAtual['id'] ?></h2>
+                        <?php if (empty($historicoSelecionado)): ?>
+                            <p class="sub">Nenhum registo de historico encontrado para esta ordem de servico.</p>
+                        <?php else: ?>
+                            <?php foreach ($historicoSelecionado as $hist): ?>
+                                <div class="hist-item">
+                                    <div>
+                                        <strong><?= escapar($hist['status_novo'] ?? $hist['acao'] ?? 'Atualizacao') ?></strong>
+                                        <?php if (!empty($hist['criado_em'])): ?>
+                                            <span class="sub"> • <?= escapar($hist['criado_em']) ?></span>
+                                        <?php endif; ?>
+                                    </div>
+                                    <?php if (!empty($hist['observacao'])): ?>
+                                        <div class="sub" style="margin-top: 4px;"><?= escapar($hist['observacao']) ?></div>
+                                    <?php endif; ?>
+                                </div>
+                            <?php endforeach; ?>
+                        <?php endif; ?>
+                    </div>
+                </div>
+            <?php endif; ?>
+
+        <?php elseif ($abaAtiva === 'nova-os'): ?>
+            <div class="card">
+                <h2>Nova Ordem de Servico</h2>
+                <form method="POST">
+                    <input type="hidden" name="acao" value="criar_os">
+                    <div class="grid">
+                        <div>
+                            <label for="cliente_id">Cliente</label>
+                            <select id="cliente_id" name="cliente_id" required>
+                                <option value="">Selecione...</option>
+                                <?php foreach ($clientes as $cliente): ?>
+                                    <option value="<?= (int) $cliente['id'] ?>"><?= escapar($cliente['nome']) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="equipamento_id">Equipamento</label>
+                            <select id="equipamento_id" name="equipamento_id" required>
+                                <option value="">Selecione...</option>
+                                <?php foreach ($equipamentos as $equipamento): ?>
+                                    <option value="<?= (int) $equipamento['id'] ?>">
+                                        <?= escapar($equipamento['tipo'] . ' - ' . $equipamento['marca'] . ' ' . $equipamento['modelo'] . ' (' . $equipamento['cliente_nome'] . ')') ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="tecnico_id">Tecnico</label>
+                            <select id="tecnico_id" name="tecnico_id">
+                                <option value="">A definir</option>
+                                <?php foreach ($tecnicos as $tecnico): ?>
+                                    <option value="<?= (int) $tecnico['id'] ?>"><?= escapar($tecnico['nome']) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="prioridade">Prioridade</label>
+                            <select id="prioridade" name="prioridade">
+                                <option value="baixa">Baixa</option>
+                                <option value="media" selected>Media</option>
+                                <option value="alta">Alta</option>
+                                <option value="urgente">Urgente</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="valor_total">Valor Total (R$)</label>
+                            <input type="number" step="0.01" min="0" id="valor_total" name="valor_total" placeholder="0.00">
+                        </div>
+                    </div>
+                    <div style="margin-top: 14px;">
+                        <label for="defeito_relatado">Defeito Relatado</label>
+                        <textarea id="defeito_relatado" name="defeito_relatado" rows="3" required placeholder="Descreva o problema apresentado pelo equipamento..."></textarea>
+                    </div>
+                    <button type="submit">Abrir Ordem de Servico</button>
+                </form>
+            </div>
+
+        <?php elseif ($abaAtiva === 'clientes'): ?>
             <div class="card">
                 <h2>Novo Cliente</h2>
                 <form method="POST">
@@ -590,6 +859,43 @@ function classeStatus(string $status): string
                 </form>
             </div>
 
+            <div class="card">
+                <h2>Clientes Cadastrados</h2>
+                <div class="tbody-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>#ID</th>
+                                <th>Nome</th>
+                                <th>Documento</th>
+                                <th>Telefone</th>
+                                <th>E-mail</th>
+                                <th>Endereco</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php if (empty($clientes)): ?>
+                                <tr>
+                                    <td colspan="6">Nenhum cliente cadastrado ainda.</td>
+                                </tr>
+                            <?php else: ?>
+                                <?php foreach ($clientes as $cliente): ?>
+                                    <tr>
+                                        <td><strong>#<?= (int) $cliente['id'] ?></strong></td>
+                                        <td><strong><?= escapar($cliente['nome']) ?></strong></td>
+                                        <td><?= escapar((string) ($cliente['documento'] ?? '')) ?></td>
+                                        <td><?= escapar((string) ($cliente['telefone'] ?? '')) ?></td>
+                                        <td><?= escapar((string) ($cliente['email'] ?? '-')) ?></td>
+                                        <td><?= escapar((string) ($cliente['endereco'] ?? '-')) ?></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            <?php endif; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+        <?php elseif ($abaAtiva === 'equipamentos'): ?>
             <div class="card">
                 <h2>Novo Equipamento</h2>
                 <form method="POST">
@@ -632,181 +938,38 @@ function classeStatus(string $status): string
                     <button type="submit" class="secundario">Salvar Equipamento</button>
                 </form>
             </div>
-        </div>
 
-        <div class="card">
-            <h2>Nova Ordem de Servico</h2>
-            <form method="POST">
-                <input type="hidden" name="acao" value="criar_os">
-                <div class="grid">
-                    <div>
-                        <label for="cliente_id">Cliente</label>
-                        <select id="cliente_id" name="cliente_id" required>
-                            <option value="">Selecione...</option>
-                            <?php foreach ($clientes as $cliente): ?>
-                                <option value="<?= (int) $cliente['id'] ?>"><?= escapar($cliente['nome']) ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                    </div>
-                    <div>
-                        <label for="equipamento_id">Equipamento</label>
-                        <select id="equipamento_id" name="equipamento_id" required>
-                            <option value="">Selecione...</option>
-                            <?php foreach ($equipamentos as $equipamento): ?>
-                                <option value="<?= (int) $equipamento['id'] ?>">
-                                    <?= escapar($equipamento['tipo'] . ' - ' . $equipamento['marca'] . ' ' . $equipamento['modelo'] . ' (' . $equipamento['cliente_nome'] . ')') ?>
-                                </option>
-                            <?php endforeach; ?>
-                        </select>
-                    </div>
-                    <div>
-                        <label for="tecnico_id">Tecnico</label>
-                        <select id="tecnico_id" name="tecnico_id">
-                            <option value="">A definir</option>
-                            <?php foreach ($tecnicos as $tecnico): ?>
-                                <option value="<?= (int) $tecnico['id'] ?>"><?= escapar($tecnico['nome']) ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                    </div>
-                    <div>
-                        <label for="prioridade">Prioridade</label>
-                        <select id="prioridade" name="prioridade">
-                            <option value="baixa">Baixa</option>
-                            <option value="media" selected>Media</option>
-                            <option value="alta">Alta</option>
-                            <option value="urgente">Urgente</option>
-                        </select>
-                    </div>
-                    <div>
-                        <label for="valor_total">Valor Total (R$)</label>
-                        <input type="number" step="0.01" min="0" id="valor_total" name="valor_total" placeholder="0.00">
-                    </div>
-                </div>
-                <div style="margin-top: 14px;">
-                    <label for="defeito_relatado">Defeito Relatado</label>
-                    <textarea id="defeito_relatado" name="defeito_relatado" rows="3" required placeholder="Descreva o problema apresentado pelo equipamento..."></textarea>
-                </div>
-                <button type="submit">Abrir Ordem de Servico</button>
-            </form>
-        </div>
-
-        <div class="card">
-            <h2>Ordens de Servico Cadastradas</h2>
-            <div class="table-wrap">
-                <table>
-                    <thead>
-                        <tr>
-                            <th>#ID</th>
-                            <th>Cliente / Equipamento</th>
-                            <th>Tecnico</th>
-                            <th>Prioridade / Status</th>
-                            <th>Valor</th>
-                            <th>Detalhes Tecnicos</th>
-                            <th>Acao</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <?php if (empty($ordens)): ?>
+            <div class="card">
+                <h2>Equipamentos Cadastrados</h2>
+                <div class="tbody-wrap">
+                    <table>
+                        <thead>
                             <tr>
-                                <td colspan="7">Nenhuma ordem de servico cadastrada ainda.</td>
+                                <th>#ID</th>
+                                <th>Cliente</th>
+                                <th>Tipo</th>
+                                <th>Marca / Modelo</th>
+                                <th>Numero de Serie</th>
                             </tr>
-                        <?php else: ?>
-                            <?php foreach ($ordens as $os): ?>
+                        </thead>
+                        <tbody>
+                            <?php if (empty($equipamentos)): ?>
                                 <tr>
-                                    <td>
-                                        <strong>#<?= (int) $os['id'] ?></strong><br>
-                                        <span class="sub">Aberta: <?= escapar($os['aberta_em']) ?></span>
-                                        <?php if (!empty($os['concluida_em'])): ?>
-                                            <br><span class="sub">Concluida: <?= escapar($os['concluida_em']) ?></span>
-                                        <?php endif; ?>
-                                    </td>
-                                    <td>
-                                        <strong><?= escapar($os['cliente_nome']) ?></strong><br>
-                                        <?= escapar($os['equipamento_tipo'] . ' - ' . $os['equipamento_marca'] . ' ' . $os['equipamento_modelo']) ?>
-                                        <?php if (!empty($os['numero_serie'])): ?>
-                                            <br><span class="sub">S/N: <?= escapar($os['numero_serie']) ?></span>
-                                        <?php endif; ?>
-                                    </td>
-                                    <td><?= escapar($os['tecnico_nome'] ?? 'Nao atribuido') ?></td>
-                                    <td>
-                                        <span class="badge <?= classeStatus($os['status']) ?>"><?= escapar($os['status']) ?></span><br>
-                                        <span class="sub">Prioridade: <?= escapar($os['prioridade']) ?></span>
-                                    </td>
-                                    <td><strong>R$ <?= number_format((float) $os['valor_total'], 2, ',', '.') ?></strong></td>
-                                    <td>
-                                        <strong>Defeito:</strong> <?= escapar($os['defeito_relatado']) ?>
-                                        <?php if (!empty($os['diagnostico'])): ?>
-                                            <br><span class="sub"><strong>Diagnostico:</strong> <?= escapar($os['diagnostico']) ?></span>
-                                        <?php endif; ?>
-                                        <?php if (!empty($os['solucao'])): ?>
-                                            <br><span class="sub"><strong>Solucao:</strong> <?= escapar($os['solucao']) ?></span>
-                                        <?php endif; ?>
-                                    </td>
-                                    <td>
-                                        <a class="btn-link" href="?os_id=<?= (int) $os['id'] ?>#gerir-os">Gerir / Historico</a>
-                                    </td>
+                                    <td colspan="5">Nenhum equipamento cadastrado ainda.</td>
                                 </tr>
-                            <?php endforeach; ?>
-                        <?php endif; ?>
-                    </tbody>
-                </table>
-            </div>
-        </div>
-
-        <?php if ($osAtual !== null): ?>
-            <div class="duplo" id="gerir-os">
-                <div class="card">
-                    <h2>Atualizar OS #<?= (int) $osAtual['id'] ?></h2>
-                    <form method="POST">
-                        <input type="hidden" name="acao" value="atualizar_os">
-                        <input type="hidden" name="os_id" value="<?= (int) $osAtual['id'] ?>">
-                        <div class="grid">
-                            <div>
-                                <label for="upd_status">Status</label>
-                                <select id="upd_status" name="status" required>
-                                    <?php foreach ($statusPermitidos as $st): ?>
-                                        <option value="<?= escapar($st) ?>" <?= $osAtual['status'] === $st ? 'selected' : '' ?>>
-                                            <?= escapar($st) ?>
-                                        </option>
-                                    <?php endforeach; ?>
-                                </select>
-                            </div>
-                            <div>
-                                <label for="upd_valor">Valor Total (R$)</label>
-                                <input type="number" step="0.01" min="0" id="upd_valor" name="valor_total" value="<?= escapar((string) $osAtual['valor_total']) ?>">
-                            </div>
-                        </div>
-                        <div style="margin-top: 14px;">
-                            <label for="upd_diagnostico">Diagnostico Tecnico</label>
-                            <textarea id="upd_diagnostico" name="diagnostico" rows="2" placeholder="Ex.: Fonte queimada / SSD com setores defeituosos..."><?= escapar((string) ($osAtual['diagnostico'] ?? '')) ?></textarea>
-                        </div>
-                        <div style="margin-top: 14px;">
-                            <label for="upd_solucao">Solucao Aplicada</label>
-                            <textarea id="upd_solucao" name="solucao" rows="2" placeholder="Ex.: Troca da fonte e reinstalacao do sistema..."><?= escapar((string) ($osAtual['solucao'] ?? '')) ?></textarea>
-                        </div>
-                        <div style="margin-top: 14px;">
-                            <label for="upd_obs">Observacao para o Historico</label>
-                            <input type="text" id="upd_obs" name="observacao" placeholder="Ex.: Cliente aprovou o orcamento por telefone">
-                        </div>
-                        <button type="submit">Salvar Atualizacao da OS</button>
-                    </form>
-                </div>
-
-                <div class="card">
-                    <h2>Historico da OS #<?= (int) $osAtual['id'] ?></h2>
-                    <?php if (empty($historicoSelecionado)): ?>
-                        <p class="sub">Nenhum registro no historico desta ordem de servico.</p>
-                    <?php else: ?>
-                        <?php foreach ($historicoSelecionado as $hist): ?>
-                            <div class="hist-item">
-                                <div>
-                                    <span class="badge <?= classeStatus($hist['status_novo']) ?>"><?= escapar($hist['status_novo']) ?></span>
-                                    <span class="sub">por <?= escapar($hist['usuario_nome'] ?? 'Sistema') ?></span>
-                                </div>
-                                <div style="margin-top: 6px;"><?= escapar($hist['observacao'] ?? '') ?></div>
-                            </div>
-                        <?php endforeach; ?>
-                    <?php endif; ?>
+                            <?php else: ?>
+                                <?php foreach ($equipamentos as $equipamento): ?>
+                                    <tr>
+                                        <td><strong>#<?= (int) $equipamento['id'] ?></strong></td>
+                                        <td><strong><?= escapar((string) ($equipamento['cliente_nome'] ?? '')) ?></strong></td>
+                                        <td><?= escapar((string) ($equipamento['tipo'] ?? '')) ?></td>
+                                        <td><?= escapar((string) (($equipamento['marca'] ?? '') . ' ' . ($equipamento['modelo'] ?? ''))) ?></td>
+                                        <td><?= escapar((string) ($equipamento['numero_serie'] ?? '-')) ?></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            <?php endif; ?>
+                        </tbody>
+                    </table>
                 </div>
             </div>
         <?php endif; ?>

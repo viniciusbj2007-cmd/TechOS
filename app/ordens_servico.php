@@ -32,6 +32,58 @@ function listarOrdensServico(PDO $pdo): array
 
     return $stmt->fetchAll();
 }
+function filtrarOrdensServico(PDO $pdo, string $buscaOs = '', string $status = ''): array
+{
+    $sql = 'SELECT os.id,
+                   os.cliente_id,
+                   c.nome AS cliente_nome,
+                   os.equipamento_id,
+                   e.tipo AS equipamento_tipo,
+                   e.marca AS equipamento_marca,
+                   e.modelo AS equipamento_modelo,
+                   e.numero_serie,
+                   os.tecnico_id,
+                   u.nome AS tecnico_nome,
+                   os.defeito_relatado,
+                   os.diagnostico,
+                   os.solucao,
+                   os.prioridade,
+                   os.status,
+                   os.valor_total,
+                   os.aberta_em,
+                   os.concluida_em
+            FROM ordens_servico os
+            INNER JOIN clientes c ON c.id = os.cliente_id
+            INNER JOIN equipamentos e ON e.id = os.equipamento_id
+            LEFT JOIN usuarios u ON u.id = os.tecnico_id
+            WHERE 1 = 1';
+
+    $params = [];
+    $buscaLimpa = trim($buscaOs);
+
+    if ($buscaLimpa !== '') {
+        $numeroOs = ltrim($buscaLimpa, '#');
+        if (ctype_digit($numeroOs)) {
+            $sql .= ' AND os.id = :os_id';
+            $params[':os_id'] = (int) $numeroOs;
+        } else {
+            $sql .= ' AND (c.nome LIKE :busca OR e.modelo LIKE :busca OR e.numero_serie LIKE :busca)';
+            $params[':busca'] = '%' . $buscaLimpa . '%';
+        }
+    }
+
+    if (trim($status) !== '') {
+        $sql .= ' AND os.status = :status';
+        $params[':status'] = trim($status);
+    }
+
+    $sql .= ' ORDER BY os.id DESC';
+
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+
+    return $stmt->fetchAll();
+}
 
 function criarOrdemServico(PDO $pdo, array $dados, int $autorId): int
 {
